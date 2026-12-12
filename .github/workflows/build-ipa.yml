@@ -58,11 +58,13 @@ jobs:
           test -s "$APP/IPASignerStudio"
           test -f "$APP/Frameworks/OpenSSL.framework/OpenSSL" || { echo "OpenSSL.framework not embedded"; exit 1; }
           lipo -info "$APP/IPASignerStudio"
-          echo "zsign/OpenSSL symbols compiled in:"
-          nm "$APP/IPASignerStudio" | grep -E "_sd_sign_bundle|_sd_p12_extract|_sd_cert_info" | head
-          nm "$APP/IPASignerStudio" | grep -q "_sd_sign_bundle"
-          echo "ZIPFoundation compiled in:"
-          nm "$APP/IPASignerStudio" | grep -c "ZIPFoundation" || true
+          echo "zsign signing engine compiled in (release binary is stripped, so check embedded strings):"
+          strings "$APP/IPASignerStudio" | grep -E "A certificate \(.p12\) and provisioning profile are required|Wrong password or unsupported .p12" | sort -u
+          strings "$APP/IPASignerStudio" | grep -q "A certificate (.p12) and provisioning profile are required"
+          strings "$APP/IPASignerStudio" | grep -qi "zsign"
+          echo "ZIPFoundation references:"
+          strings "$APP/IPASignerStudio" | grep -ci "zipfoundation\|ZIPFoundation" || true
+          ls -la "$APP" "$APP/Frameworks"
 
       - name: Native signing smoke test (same zsign + OpenSSL sources sign a copy of the built app)
         run: |
