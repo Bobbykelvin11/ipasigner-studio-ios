@@ -6,35 +6,74 @@ struct IPASignerStudioApp: App {
     @StateObject private var certs = CertificateStore()
     @StateObject private var library = LibraryStore()
     @StateObject private var exports = ExportStore()
+    @StateObject private var stores = StoresStore()
+    @State private var tab = 0
+    @State private var openError: String?
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(tab: $tab)
                 .environmentObject(certs)
                 .environmentObject(library)
                 .environmentObject(exports)
-                .onOpenURL { url in
-                    switch url.pathExtension.lowercased() {
-                    case "ipa": library.importIPA(url)
-                    case "mobileprovision": try? certs.importProfile(from: url)
-                    default: break
-                    }
-                }
+                .environmentObject(stores)
+                .onOpenURL(perform: handleOpen)
+                .alert("Couldn't open file", isPresented: Binding(get: { openError != nil }, set: { if !$0 { openError = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: { Text(openError ?? "") }
         }
+    }
+
+    /// "Open In / Share to IPASigner Studio" for .ipa, .p12/.pfx, .mobileprovision and .zip.
+    private func handleOpen(_ url: URL) {
+        guard url.isFileURL else { return }
+        switch url.pathExtension.lowercased() {
+        case "ipa":
+            tab = 1
+            library.importIPA(url)
+        case "mobileprovision":
+            tab = 0
+            do { try certs.importProfile(from: url) } catch { openError = error.localizedDescription }
+        case "p12", "pfx":
+            tab = 0
+            certs.openedFile = .init(url: url)
+        case "zip":
+            if Self.zipLooksLikeIPA(url) { tab = 1; library.importIPA(url) }
+            else { tab = 0; certs.openedFile = .init(url: url) }
+        default:
+            openError = "IPASigner Studio opens .ipa, .p12, .pfx, .mobileprovision and .zip files."
+        }
+    }
+
+    /// An IPA is a zip whose entries start with "Payload/" (names are listed in the central directory at the end).
+    private static func zipLooksLikeIPA(_ url: URL) -> Bool {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? h.close() }
+        let marker = Data("Payload/".utf8)
+        if let head = try? h.read(upToCount: 64 * 1024), head.range(of: marker) != nil { return true }
+        let size = Storage.fileSize(url)
+        let tailStart = UInt64(max(0, size - 2 * 1024 * 1024))
+        guard (try? h.seek(toOffset: tailStart)) != nil, let tail = try? h.readToEnd() else { return false }
+        return tail.range(of: marker) != nil
     }
 }
 
 struct ContentView: View {
+    @Binding var tab: Int
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             CertificatesView()
-                .tabItem { Label("Certificates", systemImage: "checkmark.seal") }
+                .tabItem { Label("Certificates", systemImage: "checkmark.seal") }.tag(0)
             LibraryView()
-                .tabItem { Label("Library", systemImage: "square.stack.3d.up") }
+                .tabItem { Label("Library", systemImage: "square.stack.3d.up") }.tag(1)
+            StoresView()
+                .tabItem { Label("Stores", systemImage: "bag") }.tag(2)
             ExportsView()
-                .tabItem { Label("Signed", systemImage: "square.and.arrow.up.on.square") }
-            AboutView()
-                .tabItem { Label("About", systemImage: "info.circle") }
+                .tabItem { Label("Signed", systemImage: "square.and.arrow.up.on.square") }.tag(3)
+            SettingsView()
+                .tabItem { Label("Settings", systemImage: "gearshape") }.tag(4)
         }
     }
 }
@@ -61,29 +100,4 @@ struct InfoRow: View {
 
 extension Date {
     var short: String { formatted(date: .abbreviated, time: .omitted) }
-}
-
-struct AboutView: View {
-    var body: some View {
-        NavigationStack {
-            List {
-                Section("IPASigner Studio") {
-                    InfoRow(label: "Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                    InfoRow(label: "Signing engine", value: "zsign \(Native.zsignVersion) + OpenSSL")
-                    InfoRow(label: "Archive engine", value: "ZIPFoundation")
-                }
-                Section("How it works") {
-                    Text("1. Import your .p12 certificate (with its password) and a matching .mobileprovision in Certificates.")
-                    Text("2. Import an .ipa in Library and inspect it.")
-                    Text("3. Tap Modify & Sign, change the options you want, pick your certificate and profile, then Sign & Export.")
-                    Text("Signed IPAs are saved in Files › On My iPhone › IPASigner Studio › Signed IPAs and can be shared from the Signed tab.")
-                }
-                Section("Scope") {
-                    Text("For signing your own apps, open-source apps and builds you're allowed to install. App Store encrypted (FairPlay) apps can't be re-signed. No in-app purchase unlocking, DRM removal or code injection is included.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("About")
-        }
-    }
 }

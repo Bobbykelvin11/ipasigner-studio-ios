@@ -46,6 +46,7 @@ struct ModifySignView: View {
     @State private var result: ExportRecord?
     @State private var shareURL: URL?
     @State private var log = ""
+    @State private var installRecord: ExportRecord?
 
     private var selectedCert: CertificateRecord? { certs.certificates.first { $0.id == certID } }
     private var selectedProfile: ProfileRecord? { certs.profiles.first { $0.id == profileID } }
@@ -147,6 +148,7 @@ struct ModifySignView: View {
                     Section("Done") {
                         Label(result.signed ? "Signed IPA ready" : "Modified IPA ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                         Text(result.fileName).font(.caption.monospaced())
+                        Button { installRecord = result } label: { Label("Install", systemImage: "arrow.down.app") }
                         ShareLink(item: result.url) { Label("Share / Save to Files", systemImage: "square.and.arrow.up") }
                     }
                 }
@@ -190,6 +192,7 @@ struct ModifySignView: View {
                 if let shareURL { ShareSheet(url: shareURL) }
             }
         }
+        .sheet(item: $installRecord) { r in InstallSheet(record: r) }
         .interactiveDismissDisabled(working)
     }
 
@@ -247,7 +250,7 @@ struct ModifySignView: View {
                 exports.add(outcome.record)
                 result = outcome.record
                 log = outcome.log
-                shareURL = outcome.record.url
+                if outcome.record.signed { installRecord = outcome.record } else { shareURL = outcome.record.url }
             } catch {
                 errorMessage = error.localizedDescription
             }

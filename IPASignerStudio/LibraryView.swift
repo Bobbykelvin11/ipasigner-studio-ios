@@ -173,6 +173,7 @@ struct PlistTreeView: View {
 
 struct ExportsView: View {
     @EnvironmentObject private var exports: ExportStore
+    @State private var installing: ExportRecord?
 
     var body: some View {
         NavigationStack {
@@ -181,7 +182,7 @@ struct ExportsView: View {
                     Text("Signed and modified IPAs appear here.").foregroundStyle(.secondary)
                 }
                 ForEach(exports.records) { r in
-                    HStack {
+                    VStack(alignment: .leading, spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.displayName).font(.headline)
                             Text(r.bundleID).font(.caption).foregroundStyle(.secondary)
@@ -189,14 +190,20 @@ struct ExportsView: View {
                                 .font(.caption2).foregroundStyle(r.signed ? .green : .orange)
                             Text("\(r.createdAt.short) • \(Storage.sizeString(r.sizeBytes))").font(.caption2).foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        ShareLink(item: r.url) { Image(systemName: "square.and.arrow.up") }
-                            .buttonStyle(.borderless)
+                        HStack {
+                            Button { installing = r } label: { Label("Install", systemImage: "arrow.down.app") }
+                                .buttonStyle(.borderedProminent)
+                            ShareLink(item: r.url) { Label("Share / Export", systemImage: "square.and.arrow.up") }
+                                .buttonStyle(.bordered)
+                        }
+                        .font(.footnote)
                     }
+                    .padding(.vertical, 4)
                 }
                 .onDelete { exports.delete(at: $0) }
             }
             .navigationTitle("Signed IPAs")
+            .sheet(item: $installing) { r in InstallSheet(record: r) }
         }
     }
 }

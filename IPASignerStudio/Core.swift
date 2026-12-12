@@ -128,9 +128,11 @@ enum Plist {
 enum FileTypes {
     static let ipa = UTType(importedAs: "com.apple.itunes.ipa", conformingTo: .zip)
     static let mobileprovision = UTType(importedAs: "com.apple.mobileprovision", conformingTo: .data)
-    static var ipaTypes: [UTType] { [ipa, .zip, .data] }
-    static var p12Types: [UTType] { [.pkcs12, .data] }
-    static var profileTypes: [UTType] { [mobileprovision, .data] }
+    static let pfx = UTType(filenameExtension: "pfx") ?? .pkcs12
+    // .item and .data keep every file selectable in the Files picker, whatever type iOS guesses for it.
+    static var ipaTypes: [UTType] { [ipa, .zip, .item, .data] }
+    static var p12Types: [UTType] { [.pkcs12, pfx, mobileprovision, .zip, .item, .data] }
+    static var profileTypes: [UTType] { [mobileprovision, .item, .data] }
 }
 
 enum Hash {

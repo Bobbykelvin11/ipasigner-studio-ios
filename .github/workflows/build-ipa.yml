@@ -56,6 +56,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" | grep -qx com.bobbymedia.ipasignerstudio
           /usr/libexec/PlistBuddy -c "Print :UIFileSharingEnabled" "$APP/Info.plist" | grep -qx true
           test -s "$APP/IPASignerStudio"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist" | grep -qx 1.1.0
           test -f "$APP/Frameworks/OpenSSL.framework/OpenSSL" || { echo "OpenSSL.framework not embedded"; exit 1; }
           lipo -info "$APP/IPASignerStudio"
           echo "zsign signing engine compiled in (release binary is stripped, so check embedded strings):"

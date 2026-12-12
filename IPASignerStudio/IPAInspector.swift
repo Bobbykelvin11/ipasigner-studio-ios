@@ -15,7 +15,7 @@ enum IPAInspector {
     }
 
     /// Copies the picked IPA, extracts it with ZIPFoundation and reads its metadata.
-    static func importIPA(from url: URL) throws -> LibraryItem {
+    static func importIPA(from url: URL, sourceName: String? = nil) throws -> LibraryItem {
         let fm = FileManager.default
         let id = UUID()
         let tmp = Storage.work.appendingPathComponent("\(id.uuidString).ipa")
@@ -29,7 +29,7 @@ enum IPAInspector {
             try fm.unzipItem(at: tmp, to: folder)
         } catch {
             try? fm.removeItem(at: folder)
-            throw AppError("Couldn't extract this IPA: \(error.localizedDescription)")
+            throw AppError("Couldn't extract this file. Is it a valid .ipa? (\(error.localizedDescription))")
         }
         guard let app = findApp(in: folder) else {
             try? fm.removeItem(at: folder)
@@ -44,7 +44,7 @@ enum IPAInspector {
         let watchDir = app.appendingPathComponent("Watch", isDirectory: true)
         let item = LibraryItem(
             id: id,
-            sourceFileName: url.lastPathComponent,
+            sourceFileName: sourceName ?? url.lastPathComponent,
             displayName: info["CFBundleDisplayName"] as? String ?? info["CFBundleName"] as? String ?? app.deletingPathExtension().lastPathComponent,
             bundleID: info["CFBundleIdentifier"] as? String ?? "",
             version: info["CFBundleShortVersionString"] as? String ?? "",
