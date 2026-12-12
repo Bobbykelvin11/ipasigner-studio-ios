@@ -17,7 +17,7 @@ final class CertificateStore: ObservableObject {
     }
 
     /// Copies a picked file into temp storage right away (the security scope ends after the picker).
-    static func stage(_ url: URL) throws -> URL {
+    nonisolated static func stage(_ url: URL) throws -> URL {
         let tmp = Storage.work.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
         try Storage.importCopy(url, to: tmp)
         return tmp
