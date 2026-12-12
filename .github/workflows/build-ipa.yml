@@ -1,0 +1,97 @@
+name: build-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: build-ipa
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    name: Build unsigned IPASignerStudio.ipa
+    runs-on: macos-15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select the newest stable Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -z "$X" ]; then X=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true); fi
+          if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen || brew upgrade xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Resolve packages (ZIPFoundation, OpenSSL)
+        run: xcodebuild -resolvePackageDependencies -project IPASignerStudio.xcodeproj -scheme IPASignerStudio > resolve.log 2>&1 || { tail -40 resolve.log; exit 1; }
+
+      - name: Build Release for iphoneos (unsigned)
+        run: |
+          xcodebuild archive -project IPASignerStudio.xcodeproj -scheme IPASignerStudio \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/IPASignerStudio.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > build-ios.log 2>&1 || { echo "::group::errors"; grep -E "error:" build-ios.log | sort -u | head -150; echo "::endgroup::"; tail -60 build-ios.log; exit 1; }
+          grep -E "warning:" build-ios.log | grep "IPASignerStudio/" | sort -u | head -40 || true
+          tail -3 build-ios.log
+
+      - name: Verify bundle
+        run: |
+          set -e
+          APP=$(find "$RUNNER_TEMP/IPASignerStudio.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          plutil -lint "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" | grep -qx com.bobbymedia.ipasignerstudio
+          /usr/libexec/PlistBuddy -c "Print :UIFileSharingEnabled" "$APP/Info.plist" | grep -qx true
+          test -s "$APP/IPASignerStudio"
+          test -f "$APP/Frameworks/OpenSSL.framework/OpenSSL" || { echo "OpenSSL.framework not embedded"; exit 1; }
+          lipo -info "$APP/IPASignerStudio"
+          echo "zsign/OpenSSL symbols compiled in:"
+          nm "$APP/IPASignerStudio" | grep -E "_sd_sign_bundle|_sd_p12_extract|_sd_cert_info" | head
+          nm "$APP/IPASignerStudio" | grep -q "_sd_sign_bundle"
+          echo "ZIPFoundation compiled in:"
+          nm "$APP/IPASignerStudio" | grep -c "ZIPFoundation" || true
+
+      - name: Native signing smoke test (same zsign + OpenSSL sources sign a copy of the built app)
+        run: |
+          OSSL=$(brew --prefix openssl@3 2>/dev/null || true)
+          if [ ! -d "$OSSL/include/openssl" ]; then brew install openssl@3; OSSL=$(brew --prefix openssl@3); fi
+          export PATH="$OSSL/bin:$PATH"
+          bash scripts/native-smoke/run.sh "$APP" "$OSSL/include" "$OSSL/lib" 2>&1 | tee native-smoke.log
+          grep -q "NATIVE SMOKE TEST PASSED" native-smoke.log
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          mkdir -p ipa/Payload
+          cp -R "$APP" ipa/Payload/IPASignerStudio.app
+          cd ipa && zip -qry ../IPASignerStudio-unsigned.ipa Payload && cd ..
+          ls -lh IPASignerStudio-unsigned.ipa
+          unzip -l IPASignerStudio-unsigned.ipa | head -30
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPASignerStudio-unsigned
+          path: IPASignerStudio-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: "*.log"
+          if-no-files-found: ignore
